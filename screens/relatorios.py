@@ -1359,17 +1359,37 @@ class JanelaEditarMotoboy(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             self,
-            text="Corrige só o motoboy do pedido — o resto continua igual.",
+            text="Corrige o motoboy do pedido. Se o cliente retirou, dá pra tirar a taxa de entrega também.",
             font=("Arial", 12),
-            text_color="gray"
+            text_color="gray",
+            wraplength=340,
+            justify="left"
         ).pack(padx=20, anchor="w")
 
         self.motoboys_cache = repositorio_motoboys.listar_ativos()
         nomes = [SEM_MOTOBOY] + [nome for _id, nome in self.motoboys_cache]
 
-        self.combo = ctk.CTkComboBox(self, values=nomes, width=280)
+        self.combo = ctk.CTkComboBox(
+            self, values=nomes, width=280, command=self._ao_trocar_motoboy
+        )
         self.combo.set(motoboy_atual if motoboy_atual in nomes else SEM_MOTOBOY)
-        self.combo.pack(padx=20, pady=15)
+        self.combo.pack(padx=20, pady=(15, 5))
+
+        # Cliente marcou entrega mas retirou: a taxa precisa sair do
+        # pedido, senão continua em "Taxa Motoboy" e no total do Caixa.
+        # Só aparece se o pedido tem taxa; já vem marcado em Retirada.
+        self.taxa = repositorio_motoboys.taxa_do_pedido(self.pedido_id)
+        self.var_tirar_taxa = ctk.BooleanVar(value=False)
+        self.check_taxa = None
+
+        if self.taxa > 0:
+            self.check_taxa = ctk.CTkCheckBox(
+                self,
+                text=f"Tirar a taxa de entrega (R$ {self.taxa:.2f}) do pedido",
+                variable=self.var_tirar_taxa
+            )
+            self.check_taxa.pack(padx=20, pady=(5, 10), anchor="w")
+            self._ao_trocar_motoboy(self.combo.get())
 
         botoes = ctk.CTkFrame(self, fg_color="transparent")
         botoes.pack(pady=(5, 20))
@@ -1394,6 +1414,15 @@ class JanelaEditarMotoboy(ctk.CTkToplevel):
 
     # ======================================================
 
+    def _ao_trocar_motoboy(self, nome_escolhido):
+        """Retirada marca "tirar a taxa" sozinho; motoboy de verdade
+        desmarca (a entrega aconteceu, a taxa é dele)."""
+
+        if self.check_taxa is not None:
+            self.var_tirar_taxa.set(nome_escolhido == SEM_MOTOBOY)
+
+    # ======================================================
+
     def salvar(self):
 
         nome_escolhido = self.combo.get()
@@ -1404,9 +1433,10 @@ class JanelaEditarMotoboy(ctk.CTkToplevel):
         )
         motoboy_id = motoboy[0] if motoboy else None
 
-        banco.executar(
-            "UPDATE pedidos SET motoboy_id=? WHERE id=?",
-            (motoboy_id, self.pedido_id)
+        repositorio_motoboys.trocar_motoboy_do_pedido(
+            self.pedido_id,
+            motoboy_id,
+            tirar_taxa=self.var_tirar_taxa.get()
         )
 
         self.destroy()

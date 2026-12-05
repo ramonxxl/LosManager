@@ -83,6 +83,46 @@ def alternar_ativo(motoboy_id, banco=None):
     return novo_status
 
 
+def taxa_do_pedido(pedido_id, banco=None):
+    """Taxa de entrega (acrescimo) gravada no pedido, 0.0 se não tiver."""
+
+    banco = banco or conexao.banco
+
+    linha = banco.buscar_um("SELECT acrescimo FROM pedidos WHERE id=?", (pedido_id,))
+
+    return float(linha[0] or 0.0) if linha else 0.0
+
+
+def trocar_motoboy_do_pedido(pedido_id, motoboy_id, tirar_taxa=False, banco=None):
+    """Corrige o motoboy de um pedido já finalizado (motoboy_id=None =
+    retirada). Com `tirar_taxa=True` (cliente marcou entrega mas
+    retirou e não pagou a taxa) também zera o acrescimo e desconta ele
+    do total — senão a taxa continuava em "Taxa Motoboy" nos
+    Relatórios e no total do Caixa. Um UPDATE só, então motoboy e
+    valores mudam juntos. Retorna a taxa que foi tirada (0.0 se nada)."""
+
+    banco = banco or conexao.banco
+
+    taxa = taxa_do_pedido(pedido_id, banco=banco) if tirar_taxa else 0.0
+
+    if taxa > 0:
+        banco.executar(
+            """
+            UPDATE pedidos
+               SET motoboy_id=?, total=ROUND(total - acrescimo, 2), acrescimo=0
+             WHERE id=?
+            """,
+            (motoboy_id, pedido_id)
+        )
+    else:
+        banco.executar(
+            "UPDATE pedidos SET motoboy_id=? WHERE id=?",
+            (motoboy_id, pedido_id)
+        )
+
+    return taxa
+
+
 def excluir(motoboy_id, banco=None):
     """Exclui de vez se o motoboy nunca apareceu num pedido; senão só
     desativa, pra manter o histórico de entregas intacto. Retorna

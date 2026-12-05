@@ -91,5 +91,61 @@ class TesteRepositorio(unittest.TestCase):
         self.assertEqual(listagem, [(motoboy_id, "Carlos", 0)])
 
 
+class TesteTrocarMotoboyDoPedido(unittest.TestCase):
+    """Editar Motoboy de um pedido já feito (Relatórios), com e sem tirar a taxa"""
+
+    def setUp(self):
+        self.banco = Banco(":memory:")
+        self.motoboy_id = repositorio_motoboys.criar("Carlos", banco=self.banco)
+        # Pedido de 40,00 em produtos + 5,00 de entrega = 45,00
+        self.banco.executar(
+            """
+            INSERT INTO pedidos(numero, subtotal, desconto, acrescimo, total, motoboy_id, status)
+            VALUES(1, 40.0, 0, 5.0, 45.0, ?, 'Finalizado')
+            """,
+            (self.motoboy_id,)
+        )
+        self.pedido_id = self.banco.ultimo_id()
+
+    def pedido(self):
+        return self.banco.buscar_um(
+            "SELECT motoboy_id, acrescimo, total FROM pedidos WHERE id=?",
+            (self.pedido_id,)
+        )
+
+    def test_taxa_do_pedido(self):
+        """Lê a taxa de entrega gravada no pedido"""
+        self.assertEqual(repositorio_motoboys.taxa_do_pedido(self.pedido_id, banco=self.banco), 5.0)
+
+    def test_retirada_tirando_taxa_zera_taxa_e_baixa_total(self):
+        """Virar retirada e tirar a taxa zera o acréscimo e desconta do total"""
+        tirada = repositorio_motoboys.trocar_motoboy_do_pedido(
+            self.pedido_id, None, tirar_taxa=True, banco=self.banco
+        )
+
+        self.assertEqual(tirada, 5.0)
+        self.assertEqual(self.pedido(), (None, 0.0, 40.0))
+
+    def test_tirar_taxa_duas_vezes_nao_desconta_de_novo(self):
+        """Repetir a correção não desconta a taxa do total uma segunda vez"""
+        for _ in range(2):
+            repositorio_motoboys.trocar_motoboy_do_pedido(
+                self.pedido_id, None, tirar_taxa=True, banco=self.banco
+            )
+
+        self.assertEqual(self.pedido(), (None, 0.0, 40.0))
+
+    def test_trocar_sem_tirar_taxa_mantem_valores(self):
+        """Só trocar o motoboy não mexe na taxa nem no total"""
+        outro = repositorio_motoboys.criar("Ana", banco=self.banco)
+
+        tirada = repositorio_motoboys.trocar_motoboy_do_pedido(
+            self.pedido_id, outro, banco=self.banco
+        )
+
+        self.assertEqual(tirada, 0.0)
+        self.assertEqual(self.pedido(), (outro, 5.0, 45.0))
+
+
 if __name__ == "__main__":
     unittest.main()
